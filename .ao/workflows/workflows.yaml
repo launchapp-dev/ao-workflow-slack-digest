@@ -1,0 +1,42 @@
+default_workflow_ref: daily-digest
+
+workflows:
+  - id: daily-digest
+    name: "Daily Slack Digest"
+    description: "Collect messages from monitored Slack channels, cluster by topic, summarize key discussions/decisions/action-items, compile and post a daily digest."
+    phases:
+      - collect-messages
+      - check-volume:
+          on_verdict:
+            empty:
+              target: publish-digest
+      - cluster-topics
+      - summarize-topics
+      - review-digest:
+          on_verdict:
+            revise:
+              target: summarize-topics
+          max_rework_attempts: 2
+      - compile-digest
+      - publish-digest
+    post_success:
+      merge:
+        strategy: squash
+        target_branch: main
+        create_pr: true
+        auto_merge: true
+        cleanup_worktree: true
+
+  - id: weekly-rollup
+    name: "Weekly Slack Rollup"
+    description: "Aggregate the past week's daily digests into a comprehensive weekly summary with trends and outstanding action items."
+    phases:
+      - aggregate-week
+      - publish-weekly
+    post_success:
+      merge:
+        strategy: squash
+        target_branch: main
+        create_pr: true
+        auto_merge: true
+        cleanup_worktree: true

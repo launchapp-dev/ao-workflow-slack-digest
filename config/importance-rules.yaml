@@ -1,0 +1,70 @@
+# Rules for classifying message importance
+# Used by the topic-clusterer agent to categorize topic clusters
+
+# Keyword-based classification (case-insensitive matching)
+keywords:
+  key_decision:
+    - "decided"
+    - "we're going with"
+    - "going with"
+    - "approved"
+    - "final answer"
+    - "ship it"
+    - "let's do"
+    - "we will"
+    - "confirmed"
+    - "agreed"
+    - "the decision is"
+  action_item:
+    - "TODO"
+    - "action item"
+    - "need to"
+    - "please do"
+    - "can you"
+    - "by EOD"
+    - "by Friday"
+    - "by Monday"
+    - "by end of week"
+    - "assigned to"
+    - "take ownership"
+    - "follow up"
+    - "will do"
+    - "on it"
+  fyi:
+    - "FYI"
+    - "heads up"
+    - "just so you know"
+    - "announcement"
+    - "reminder"
+    - "PSA"
+    - "note:"
+    - "sharing"
+
+# Reaction emoji that signal message importance
+reactions:
+  important: ["eyes", "rotating_light", "pushpin", "star", "star2", "mega"]
+  decision: ["white_check_mark", "heavy_check_mark", "thumbsup", "100", "rocket"]
+  action_item: ["pencil", "pencil2", "spiral_notepad", "hammer_and_wrench"]
+
+# Thread engagement thresholds
+engagement:
+  high_engagement_threshold: 5   # 5+ replies in a thread = important discussion
+  many_participants_threshold: 3  # 3+ unique participants in thread = important
+  reaction_count_threshold: 3    # 3+ total reactions on a message = important
+
+# Noise patterns — these messages should be filtered as noise
+noise_patterns:
+  - "^:.*:$"                     # Emoji-only messages
+  - "^\\+1$"                     # +1 only
+  - "^👍$"                       # Thumbs up only
+  - "^lgtm$"                     # LGTM only
+  - "^k$"                        # k only
+  - "^ok$"                       # ok only
+  # Add bot username patterns here to catch automated messages your team uses
+  # - "^your-ci-bot:"
+
+# Message types to always skip (in addition to filters.skip_bots)
+always_skip:
+  - channel_join               # "X joined the channel"
+  - channel_leave              # "X left the channel"
+  - channel_archive            # Channel archived notifications

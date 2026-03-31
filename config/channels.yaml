@@ -1,0 +1,35 @@
+# Channels to monitor for daily digest
+# Find channel IDs in Slack: right-click channel → View channel details → scroll to bottom
+monitored_channels:
+  - id: "C01ABC123"
+    name: "engineering"
+    priority: high          # high-priority channels get their own section in the digest
+  - id: "C01DEF456"
+    name: "product"
+    priority: high
+  - id: "C01GHI789"
+    name: "general"
+    priority: normal
+  - id: "C01JKL012"
+    name: "random"
+    priority: low           # low-priority channels get a brief summary only
+
+# Where to post the completed digest
+digest_channel:
+  id: "C01MNO345"
+  name: "daily-digest"
+
+# Message filtering
+filters:
+  skip_bots: true           # Ignore messages from bots and apps
+  skip_automated: true      # Ignore CI/CD notifications, deploy alerts, etc.
+  min_thread_replies: 0     # Include all threads (0 = no minimum reply count)
+  lookback_hours: 24        # How far back to look for messages
+
+# Digest preferences
+preferences:
+  timezone: "America/New_York"
+  digest_time: "07:00"      # Informational — actual schedule is in schedules.yaml
+  include_stats: true       # Include per-channel activity statistics section
+  max_fyi_items: 10         # Cap the FYI / Announcements section
+  mention_threshold: 3      # Highlight people mentioned 3+ times across all channels

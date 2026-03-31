@@ -1,0 +1,204 @@
+phases:
+  # ── Daily digest workflow ───────────────────────────────────────────────────
+
+  collect-messages:
+    mode: agent
+    agent: message-collector
+    directive: |
+      Collect messages from all monitored Slack channels for the daily digest.
+
+      Read config/channels.yaml for the list of channels and filter settings.
+      Use Slack MCP to fetch messages from each channel for the configured lookback period (default: 24 hours).
+
+      For each channel:
+      1. Fetch all messages within the lookback window
+      2. For messages with thread replies, fetch the full thread
+      3. Apply filters: skip bots if configured, skip automated notifications
+      4. Capture: timestamp, user, user_name, text, thread_ts, reply_count, reactions, is_bot
+
+      Write data/raw-messages.json with the complete normalized message set.
+      Include metadata: collected_at, lookback_hours, per-channel counts, total_messages.
+    capabilities:
+      mutates_state: true
+      writes_files: true
+
+  check-volume:
+    mode: agent
+    agent: message-collector
+    directive: |
+      Check whether enough messages were collected to produce a useful digest.
+
+      Read data/raw-messages.json and count total non-bot, non-automated messages.
+
+      Decision criteria:
+      - 'sufficient': 5 or more meaningful messages across all channels — proceed with digest
+      - 'empty': fewer than 5 meaningful messages — skip digest generation for today
+
+      If empty, write a brief note to data/digest-log.json: { "date": "YYYY-MM-DD", "skipped": true, "reason": "insufficient messages", "message_count": N }
+    decision_contract:
+      required_fields: [verdict, reasoning]
+      valid_verdicts: [sufficient, empty]
+
+  cluster-topics:
+    mode: agent
+    agent: topic-clusterer
+    directive: |
+      Group today's Slack messages into coherent topic clusters.
+
+      Read:
+      - data/raw-messages.json (collected messages)
+      - config/importance-rules.yaml (classification keywords and reaction rules)
+
+      Use sequential-thinking to reason through the clustering:
+      1. Thread-based grouping: messages sharing a thread_ts form a natural cluster
+      2. Semantic grouping: unthreaded messages about the same subject (shared keywords, mentions, links)
+      3. Cross-channel merging: same topic discussed in multiple channels gets merged
+
+      Classify each cluster's importance using rules from importance-rules.yaml:
+      - key-decision: decision language or decision reactions present
+      - action-item: TODO/deadline/assignment language present
+      - discussion: high engagement (5+ replies or 3+ unique participants)
+      - fyi: announcements, informational posts
+      - noise: casual chat, emoji-only, off-topic — FILTER THESE OUT
+
+      Write data/clustered-topics.json with topic_id, title, importance, channels, message references, participant_count.
+    capabilities:
+      mutates_state: true
+      writes_files: true
+
+  summarize-topics:
+    mode: agent
+    agent: summarizer
+    directive: |
+      Write concise, high-quality summaries for each topic cluster.
+
+      Read:
+      - data/clustered-topics.json (topic clusters with importance classifications)
+      - data/raw-messages.json (full message text for each referenced message)
+
+      For each topic cluster, produce:
+      1. Summary paragraph: what was discussed, what context matters, what was concluded
+      2. Decisions (for key-decision topics): exact decision, who decided, context
+      3. Action items (for action-item topics): assignee, task, deadline, source channel
+      4. Notable mentions: people mentioned frequently, important links shared
+
+      Write data/topic-summaries.json.
+
+      Quality standards:
+      - Concise but complete — no fluff, no missing context
+      - Actionable — readers know what to do after reading
+      - Accurate — don't infer decisions that weren't made
+      - Attributable — name who said or decided what
+    capabilities:
+      mutates_state: true
+      writes_files: true
+
+  review-digest:
+    mode: agent
+    agent: summarizer
+    directive: |
+      Self-review the topic summaries for quality before publishing.
+
+      Read:
+      - data/topic-summaries.json (your summaries)
+      - data/raw-messages.json (original messages for comparison)
+
+      Check each summary against its source messages:
+      1. Are action items specific and actionable? (not vague like "follow up on this")
+      2. Are decisions clearly stated with attribution?
+      3. Is anything important from the raw messages missing in the summaries?
+      4. Are any summaries misleading or inaccurate?
+
+      Decision:
+      - 'publish': summaries are accurate, complete, and actionable — proceed to compile
+      - 'revise': summaries need improvement — specify exactly what needs fixing
+    decision_contract:
+      required_fields: [verdict, reasoning]
+      valid_verdicts: [publish, revise]
+
+  compile-digest:
+    mode: agent
+    agent: digest-writer
+    directive: |
+      Compile the final daily digest document from topic summaries.
+
+      Read:
+      - data/topic-summaries.json (reviewed summaries)
+      - data/raw-messages.json (for activity statistics)
+      - config/channels.yaml (channel names, preferences, max_fyi_items)
+
+      Generate two outputs:
+
+      1. digests/YYYY-MM-DD.md (use today's date):
+         - Header: date, channels covered, total messages, participant count
+         - Decisions: most important first, bold decision text, who decided
+         - Action Items: markdown table (assignee | task | deadline | channel)
+         - Key Discussions: one-paragraph summaries of important threads
+         - FYI / Announcements: bullet list, capped at max_fyi_items
+         - Activity Stats: table of messages per channel, top contributors
+
+      2. data/digest-payload.json:
+         - Slack Block Kit formatted payload for rich Slack display
+         - Use header, section, divider, and context blocks
+         - Respect Slack message size limits
+
+      Make the digest scannable. Bold names and decisions. Tables for structured data. Most important info first.
+    capabilities:
+      mutates_state: true
+      writes_files: true
+
+  publish-digest:
+    mode: agent
+    agent: digest-publisher
+    directive: |
+      Post today's digest to the Slack digest channel and archive the data.
+
+      1. Read data/digest-payload.json for the Slack-formatted digest.
+      2. Read config/channels.yaml to get the digest_channel id.
+      3. Post to Slack using the Slack MCP. If payload exceeds size limit, split into parts.
+      4. Archive: consolidate today's data files into data/history/YYYY-MM-DD.json.
+      5. Append to data/digest-log.json: date, channels_covered, message_count, topic_count, action_items_count, decisions_count, posted_successfully.
+
+      If Slack posting fails, still archive locally and log the failure.
+    capabilities:
+      mutates_state: true
+      writes_files: true
+
+  # ── Weekly rollup workflow ──────────────────────────────────────────────────
+
+  aggregate-week:
+    mode: agent
+    agent: digest-writer
+    directive: |
+      Compile a weekly rollup from the last 7 days of daily digests.
+
+      Read data/history/ for the last 7 days of archived daily digests.
+      Read data/digest-log.json for the log of daily digest metadata.
+
+      Compile:
+      - Top decisions of the week (across all days)
+      - Outstanding action items (mentioned but not resolved in subsequent digests)
+      - Recurring topics (appeared in 3+ daily digests)
+      - Most active channels and contributors
+      - Week-over-week comparison if prior week data exists
+
+      Write digests/weekly/YYYY-WXX.md (ISO week number).
+    capabilities:
+      mutates_state: true
+      writes_files: true
+
+  publish-weekly:
+    mode: agent
+    agent: digest-publisher
+    directive: |
+      Post the weekly rollup to the Slack digest channel.
+
+      Read the latest digests/weekly/YYYY-WXX.md file.
+      Read config/channels.yaml for the digest channel.
+
+      Format the weekly rollup for Slack with a distinctive header (e.g., "Weekly Rollup — Week XX").
+      Post to the digest channel.
+      Log the posting in data/digest-log.json.
+    capabilities:
+      mutates_state: true
+      writes_files: true

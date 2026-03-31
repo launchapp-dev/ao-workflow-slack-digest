@@ -1,0 +1,10 @@
+schedules:
+  - id: morning-digest
+    cron: "0 7 * * 1-5"
+    workflow_ref: daily-digest
+    enabled: true
+
+  - id: weekly-rollup
+    cron: "0 8 * * 1"
+    workflow_ref: weekly-rollup
+    enabled: true
